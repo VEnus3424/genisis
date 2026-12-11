@@ -415,16 +415,28 @@ namespace Clipador
             try
             {
                 if (!IsRunning) { Raise("A gravacao nao esta rodando.", true); return; }
-                // Wait for the segment that contains "now" to be closed by ffmpeg.
-                Thread.Sleep(cfg.SegmentSeconds * 1000 + 500);
+                // The segment ffmpeg is writing when the key is pressed holds "now": wait until ffmpeg closes it
+                // (a newer segment appears) and end the clip with it. Segment names are numbered in order, so
+                // they say which is which; sizes and write times don't (the open segment often reads 0 bytes).
+                string cur = NewestSegment();
+                Stopwatch waited = Stopwatch.StartNew();
+                while (waited.ElapsedMilliseconds < cfg.SegmentSeconds * 1000 + 3000)
+                {
+                    Thread.Sleep(100);
+                    string now = NewestSegment();
+                    if (cur == null) cur = now;
+                    else if (now != null && string.CompareOrdinal(now, cur) > 0) break;
+                }
+                Thread.Sleep(150); // let the closed file's last bytes land
 
-                FileInfo[] files = new DirectoryInfo(BufferDir).GetFiles("seg*.ts")
-                    .Where(f => f.Length > 0)
-                    .OrderBy(f => f.LastWriteTimeUtc).ToArray();
-                if (files.Length < 2) { Raise("O buffer ainda esta vazio, espere alguns segundos.", true); return; }
+                FileInfo[] all = new DirectoryInfo(BufferDir).GetFiles("seg*.ts")
+                    .OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
+                string open = all.Length > 0 ? all[all.Length - 1].Name : null; // still being written
+                FileInfo[] done = all.Where(f => f.Name != open && f.Length > 0
+                                              && (cur == null || string.CompareOrdinal(f.Name, cur) <= 0)).ToArray();
+                if (done.Length < 1) { Raise("O buffer ainda esta vazio, espere alguns segundos.", true); return; }
 
                 int need = (int)Math.Ceiling(cfg.ClipSeconds / (double)cfg.SegmentSeconds);
-                FileInfo[] done = files.Take(files.Length - 1).ToArray(); // last one is still being written
                 FileInfo[] use = done.Skip(Math.Max(0, done.Length - need)).ToArray();
 
                 string list = Path.Combine(BufferDir, "concat.txt");
@@ -470,6 +482,21 @@ namespace Clipador
 
         public string LastClip;
 
+        string NewestSegment()
+        {
+            try
+            {
+                string best = null;
+                foreach (string f in Directory.GetFiles(BufferDir, "seg*.ts"))
+                {
+                    string n = Path.GetFileName(f);
+                    if (best == null || string.CompareOrdinal(n, best) > 0) best = n;
+                }
+                return best;
+            }
+            catch { return null; }
+        }
+
         // ---------------------------------------------------------------- continuous recording
         // The same capture as the replay buffer (no second encoder, no restart). While recording, every finished
         // segment gets a hard link in <buffer>\rec (no copy, same disk), so trimming the ring doesn't touch it and
@@ -498,7 +525,7 @@ namespace Clipador
         void Tidy(bool final)
         {
             FileInfo[] files;
-            try { files = new DirectoryInfo(BufferDir).GetFiles("seg*.ts").OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.Name).ToArray(); }
+            try { files = new DirectoryInfo(BufferDir).GetFiles("seg*.ts").OrderBy(f => f.Name, StringComparer.Ordinal).ToArray(); }
             catch { return; }
             int done = final ? files.Length : Math.Max(0, files.Length - 1);
             if (recording)
