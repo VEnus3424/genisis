@@ -1,0 +1,13 @@
+# Compilado
+*.exe
+*.pdb
+
+# FFmpeg (baixar à parte, ver README)
+ffmpeg-LICENSE.txt
+ffmpeg/
+
+# Dados locais de cada usuário
+clipador.ini
+clipador.log
+buffer/
+clips/
