@@ -138,3 +138,7 @@ Código-fonte em `src/`:
 - `Sound.cs`: sons de clipe e de gravação.
 - `Hotkey.cs`: teclas globais.
 - `Config.cs`: configurações (`clipador.ini`, criado na primeira execução).
+
+## Licença
+
+O código do Genisis está sob a licença MIT (veja `LICENSE`). As fontes Space Grotesk estão sob a SIL Open Font License (`fonts/OFL.txt`). O FFmpeg, baixado à parte, tem licença própria (GPL).
